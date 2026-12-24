@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self'; form-action 'none'; frame-src 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Le pacte du sorcier</title>
+<style>
+@font-face{font-family:'Alegreya Sans';font-weight:500;font-display:swap;src:url(polices/alegreya-sans-500-latin.woff2) format('woff2')}
+@font-face{font-family:'Alegreya Sans';font-weight:800;font-display:swap;src:url(polices/alegreya-sans-800-latin.woff2) format('woff2')}
+@font-face{font-family:'Grenze Gotisch';font-weight:700;font-display:swap;src:url(polices/grenze-gotisch-700-latin.woff2) format('woff2')}
+:root{color-scheme:dark;--encre:#1d1426;--nuit:#2b1b38;--page:#3a274a;--creme:#fdf0d8;--or:#f2c14e;--rose:#ff9aa8}
+*{box-sizing:border-box}
+html,body{min-height:100%;margin:0}
+body{min-height:100dvh;display:grid;place-items:center;padding:20px;background:radial-gradient(circle at 50% 30%,var(--page),var(--encre) 75%) fixed;color:var(--creme);font:500 18px/1.45 "Alegreya Sans","Trebuchet MS",sans-serif}
+main{width:min(460px,100%);text-align:center}
+img{width:112px;height:112px;display:block;margin:0 auto 10px}
+h1{font:700 42px/1 "Grenze Gotisch",Luminari,fantasy;color:var(--or);margin:0 0 14px}
+p{margin:0 0 14px;text-wrap:pretty}
+section{display:grid;gap:12px;justify-items:stretch}
+section p{margin:0}
+[hidden]{display:none!important}
+button,input{font:800 18px/1.2 "Alegreya Sans","Trebuchet MS",sans-serif;min-height:50px;border-radius:14px;border:3px solid var(--encre);padding:0 18px;width:100%}
+button{background:var(--or);color:var(--encre);cursor:pointer}
+button.second{background:var(--nuit);color:var(--creme)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--or);outline-offset:3px}
+input{background:var(--creme);color:var(--encre);text-align:center}
+label{font-weight:800}
+ol{margin:0;padding:14px 18px 14px 40px;text-align:left;background:var(--nuit);border:3px solid var(--encre);border-radius:14px}
+li+li{margin-top:6px}
+.petit{font-size:16px;opacity:.85}
+#souci{color:var(--rose);font-weight:800}
+@media(max-height:460px){img{width:60px;height:60px;margin-bottom:4px}h1{font-size:30px;margin-bottom:8px}main{width:min(620px,100%)}}
+</style>
+</head>
+<body>
+<main>
+  <img src="icones/icone-192.png" alt="">
+  <h1>Le pacte du sorcier</h1>
+  <p id="attente" role="status">Le jeu arrive…</p>
+  <section id="installer" hidden>
+    <button id="b-installer" hidden>Installer le jeu</button>
+    <p id="intro"></p>
+    <ol id="etapes" hidden></ol>
+    <p id="note" class="petit"></p>
+    <button id="b-jouer" class="second">Jouer ici sans installer</button>
+  </section>
+  <form id="entree" hidden><section>
+    <p id="souci" role="alert" hidden></p>
+    <label for="code">Colle ici le lien que tu as reçu</label>
+    <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+    <button>Ouvrir le jeu</button>
+  </section></form>
+  <section id="panne" hidden>
+    <p id="panne-texte" role="alert"></p>
+    <button id="b-encore">Réessayer</button>
+  </section>
+</main>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id), ICI = new URL('./', location.href).href, RANGE = ICI + 'jeu-range/';
+  const lire = c => { try { return localStorage.getItem(c); } catch { return null; } };
+  const ecrire = (c, v) => { try { localStorage.setItem(c, v); } catch {} };
+  const octets = b => Uint8Array.from(atob(b), c => c.charCodeAt(0)), texte = t => new TextEncoder().encode(t);
+  const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const safari = /^((?!Chrome|Chromium|Edg|OPR|Firefox).)*Safari/.test(navigator.userAgent), pomme = iOS || safari;
+  const installe = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
+  let invite = null, enCours = 0;
+
+  // Le code d'accès : 24 signes, ou le lien entier qui le contient après « # »
+  const nettoyer = t => { const c = (t || '').split('#').pop().toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1'); return c.length === 24 ? c : null; };
+  const montrer = (n, t) => { for (const s of ['attente', 'installer', 'entree', 'panne']) $(s).hidden = s !== n; if (t && n === 'attente') $(n).textContent = t; };
+  const demander = souci => { $('souci').textContent = souci || ''; $('souci').hidden = !souci; montrer('entree'); };
+
+  // Chez Apple, l'application installée ne voit pas ce que Safari a gardé : le code voyage donc dans son adresse de départ
+  function liens(code) {
+    let manifeste = 'manifest.webmanifest';
+    if (pomme) manifeste = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify({ id: ICI, name: 'Le pacte du sorcier', short_name: 'Le pacte', lang: 'fr', start_url: ICI + '#' + code, scope: ICI, display: 'standalone', background_color: '#1d1426', theme_color: '#1d1426', icons: [{ src: ICI + 'icones/icone-512.png', sizes: '512x512', type: 'image/png' }] }));
+    return `<link rel="manifest" href="${manifeste}"><link rel="icon" type="image/png" href="icones/icone-192.png"><link rel="apple-touch-icon" href="icones/icone-apple-180.png"><meta name="theme-color" content="#1d1426"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Le pacte"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">`;
+  }
+
+  async function dechiffrer(avis, donnees, code) {
+    const base = await crypto.subtle.importKey('raw', texte(code), 'HKDF', false, ['deriveKey']);
+    const mienne = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: texte('pacte-du-sorcier/en-ligne/1'), info: new Uint8Array() }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    let cle = null;
+    for (const [iv, k] of avis.cles) try { cle = await crypto.subtle.importKey('raw', await crypto.subtle.decrypt({ name: 'AES-GCM', iv: octets(iv) }, mienne, octets(k)), 'AES-GCM', false, ['decrypt']); break; } catch {}
+    if (!cle) throw new Error('acces');
+    const clair = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: octets(avis.iv), additionalData: texte('version ' + avis.version) }, cle, donnees);
+    return new Response(new Blob([clair]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  }
+
+  // Le jeu reste chiffré dans l'appareil. L'avis est écrit en dernier : une coupure au milieu laisse l'ancienne version intacte
+  async function ranger(avis, donnees) {
+    try {
+      const c = await caches.open('pacte-jeu');
+      await c.put(RANGE + avis.version, new Response(donnees)); await c.put(RANGE + 'avis', new Response(JSON.stringify(avis)));
+      for (const r of await c.keys()) if (![RANGE + 'avis', RANGE + avis.version].includes(r.url)) await c.delete(r);
+    } catch {}
+  }
+  async function range() {
+    try {
+      const c = await caches.open('pacte-jeu'), avis = await (await c.match(RANGE + 'avis')).json();
+      return { avis, donnees: await (await c.match(RANGE + avis.version)).arrayBuffer() };
+    } catch { return null; }
+  }
+  // Rend la page de la version en ligne si elle est plus récente, après l'avoir vérifiée et rangée
+  async function telecharger(code, apres) {
+    const r = await fetch(ICI + 'version.json', { cache: 'no-store' }); if (!r.ok) throw new Error('reseau');
+    const avis = await r.json(); if (avis.version <= apres) return null;
+    if (avis.format !== 1) throw new Error('format');
+    const f = await fetch(ICI + avis.fichier); if (!f.ok) throw new Error('reseau');
+    const donnees = await f.arrayBuffer(), page = await dechiffrer(avis, donnees, code);
+    await ranger(avis, donnees); return { version: avis.version, page };
+  }
+
+  function lancer(code, jeu) {
+    // Pour la page du jeu, voir jeu.js : dit s'il y a une nouvelle version, déjà rangée pour la prochaine ouverture
+    window.pacteEnLigne = { version: jeu.version, chercher: async () => { const n = await telecharger(code, enCours); if (n) enCours = n.version; return !!n; } };
+    enCours = jeu.version; try { navigator.storage?.persist?.(); } catch {}
+    const page = jeu.page.replace('<meta charset="utf-8">', m => m + liens(code));
+    document.open(); document.write(page); document.close();
+  }
+
+  function proposer(code, jeu) {
+    const etapes = l => { $('etapes').replaceChildren(...l.map(t => Object.assign(document.createElement('li'), { textContent: t }))); $('etapes').hidden = !l.length; };
+    const ua = navigator.userAgent;
+    if (iOS) {
+      $('intro').textContent = 'Pour installer le jeu sur cet appareil :';
+      etapes(['Touche le bouton Partager du navigateur (un carré avec une flèche vers le haut).', 'Choisis « Sur l\'écran d\'accueil », puis « Ajouter ».', 'Ouvre le jeu avec sa nouvelle icône.']);
+      $('note').textContent = 'Installe-le avant de commencer : une partie jouée ici ne suivra pas dans l\'application.';
+    } else if (safari) {
+      $('intro').textContent = 'Pour installer le jeu sur ce Mac :';
+      etapes(['Dans la barre de menus, ouvre Fichier.', 'Choisis « Ajouter au Dock », puis « Ajouter ».', 'Ouvre le jeu avec sa nouvelle icône.']);
+      $('note').textContent = 'Il faut macOS 14 ou plus récent. Installe-le avant de commencer : une partie jouée ici ne suivra pas dans l\'application.';
+    } else if (/Firefox/.test(ua) && !/Android/.test(ua)) {
+      $('intro').textContent = 'Firefox ne sait pas toujours installer un jeu. Pour avoir son icône et sa fenêtre, ouvre ton lien dans Chrome ou Edge.';
+      etapes([]); $('note').textContent = 'Tu peux aussi jouer ici, même sans connexion les fois suivantes.';
+    } else {
+      const pret = () => { $('b-installer').hidden = !invite; $('intro').textContent = invite ? 'Il aura son icône et sa fenêtre, et marchera sans connexion.' : 'Pour installer le jeu :'; etapes(invite ? [] : ['Clique sur l\'icône d\'installation, à droite dans la barre d\'adresse.', 'Si tu ne la vois pas, ouvre le menu du navigateur et cherche « Installer ».']); };
+      window.pacteInvite = pret; pret(); $('note').textContent = 'Ta partie est la même ici et dans l\'application installée.';
+    }
+    $('b-installer').onclick = async () => { const i = invite; invite = null; if (!i) return; i.prompt(); await i.userChoice; window.pacteInvite?.(); };
+    $('b-jouer').onclick = () => { ecrire('pacte-choix', 'ici'); lancer(code, jeu); };
+    addEventListener('appinstalled', () => { ecrire('pacte-choix', 'installe'); lancer(code, jeu); });
+    montrer('installer');
+  }
+
+  async function ouvrir(code) {
+    montrer('attente', 'Le jeu arrive…');
+    let jeu = null; const garde = await range();
+    if (garde) try { jeu = { version: garde.avis.version, page: await dechiffrer(garde.avis, garde.donnees, code) }; } catch {}
+    if (!jeu) try { jeu = await telecharger(code, 0); } catch (e) {
+      if (e.message === 'acces') { if (lire('pacte-acces') === code) try { localStorage.removeItem('pacte-acces'); } catch {} return demander('Ce lien ne marche pas ou ne marche plus.'); }
+      $('panne-texte').textContent = !window.DecompressionStream || !window.crypto?.subtle ? 'Ce navigateur est trop ancien pour le jeu. Mets-le à jour, ou essaie avec Chrome.' : 'Le jeu n\'a pas pu être téléchargé. Il faut être connecté à Internet la première fois.';
+      $('b-encore').onclick = () => ouvrir(code); return montrer('panne');
+    }
+    ecrire('pacte-acces', code);
+    // Ailleurs que chez Apple, le code quitte la barre d'adresse : il est gardé par le navigateur
+    history.replaceState(null, '', pomme ? ICI + '#' + code : ICI);
+    document.head.insertAdjacentHTML('beforeend', liens(code));
+    installe || lire('pacte-choix') ? lancer(code, jeu) : proposer(code, jeu);
+  }
+
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); invite = e; window.pacteInvite?.(); });
+  addEventListener('hashchange', () => location.reload());
+  $('entree').onsubmit = e => { e.preventDefault(); const c = nettoyer($('code').value); c ? ouvrir(c) : demander('Ce lien n\'est pas complet. Copie-le en entier.'); };
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('service.js').catch(() => {});
+  const donne = nettoyer(location.hash), code = donne || nettoyer(lire('pacte-acces'));
+  code ? ouvrir(code) : demander(location.hash.length > 1 ? 'Ce lien n\'est pas complet. Copie-le en entier.' : '');
+})();
+</script>
+</body>
+</html>

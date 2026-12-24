@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "Le pacte du sorcier",
+  "short_name": "Le pacte",
+  "description": "Un jeu d'arcade de magie.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1d1426",
+  "theme_color": "#1d1426",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icones/icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icones/icone-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icones/icone-pleine-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
